@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced GPU Glitch & Pixel Sorter</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background-color: #121212; color: #f0f0f0; margin: 0; padding: 20px; display: flex; gap: 20px; height: 100vh; box-sizing: border-box; }
+        .controls { min-width: 400px; width: 400px; background: #1e1e1e; padding: 20px; border-radius: 8px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+        .canvas-container { flex-grow: 1; display: flex; justify-content: center; align-items: center; background: #000; border-radius: 8px; position: relative; }
+        canvas { max-width: 100%; max-height: 100%; object-fit: contain; }
+        video { display: none; }
+        label { font-size: 0.85em; font-weight: bold; color: #aaa; display: block; margin-bottom: 4px; }
+        input[type="range"] { width: 100%; cursor: pointer; }
+        .value-display { float: right; color: #4caf50; font-weight: normal; }
+        .control-group { border-bottom: 1px solid #333; padding-bottom: 12px; }
+        button, select, input[type="file"], input[type="number"] { background: #333; color: white; border: 1px solid #555; padding: 8px; border-radius: 5px; box-sizing: border-box; font-size: 0.9em; }
+        button { cursor: pointer; width: 100%; font-weight: bold; }
+        button:hover { background: #4caf50; border-color: #4caf50; }
+        .row { display: flex; gap: 8px; align-items: center; }
+        .row > * { flex: 1; }
+        .player-controls button { font-size: 1.1em; padding: 6px; }
+        .checkbox-row { display: flex; align-items: center; justify-content: space-between; cursor: pointer; margin-top: 5px; }
+        .checkbox-row input { width: auto; transform: scale(1.2); cursor: pointer; }
+        #status { color: #ffeb3b; font-size: 0.8em; text-align: center; margin-top: -5px; }
+        .info-text { color: #00bcd4; font-size: 0.9em; font-weight: bold; text-align: center; background: #222; padding: 5px; border-radius: 4px;}
+    </style>
+</head>
+<body>
+
+    <div class="controls">
+        <h2>Pixel Sorter GPU Engine</h2>
+        
+        <input type="file" id="mediaUpload" accept="image/*, video/*">
+        <p id="status">Esperando archivo...</p>
+
+        <div class="info-text" id="frameInfoDisplay">Frame Actual: 0 | Total: 0</div>
+
+        <div class="control-group player-controls row">
+            <button id="btnPlay">▶ Play</button>
+            <button id="btnPause">⏸ Pause</button>
+            <button id="btnStop">⏹ Stop</button>
+        </div>
+
+        <div class="control-group">
+            <label>Rango de Reproducción (Bucle)</label>
+            <div class="row">
+                <input type="number" id="playStart" value="0" placeholder="Inicio">
+                <input type="number" id="playEnd" value="10000" placeholder="Fin">
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>Threshold Luminancia <span class="value-display" id="valThreshold">0.00</span></label>
+            <input type="range" id="threshold" min="0" max="100" value="0">
+        </div>
+
+        <div class="control-group">
+            <label>Dirección</label>
+            <select id="direction">
+                <option value="90">Vertical (90°)</option>
+                <option value="0">Horizontal (0°)</option>
+                <option value="custom">Diagonal / Libre</option>
+            </select>
+            <div id="angleControl" style="display: none; margin-top: 10px;">
+                <label>Ángulo <span class="value-display" id="valAngle">45°</span></label>
+                <input type="range" id="angle" min="-180" max="180" value="45">
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>Grosor de Línea <span class="value-display" id="valThick">50</span></label>
+            <input type="range" id="thickness" min="1" max="100" value="50">
+        </div>
+
+        <div class="control-group">
+            <label>Intensidad / Longitud (Min - Max)</label>
+            <div class="row">
+                <input type="number" id="minTear" value="10" min="0" max="100">
+                <input type="number" id="maxTear" value="60" min="0" max="100">
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>Velocidad de Animación <span class="value-display" id="valSpeed">100%</span></label>
+            <input type="range" id="speed" min="0" max="500" value="100">
+            <label class="checkbox-row">
+                Activar Animación Interna
+                <input type="checkbox" id="animated" checked>
+            </label>
+        </div>
+
+        <div class="control-group">
+            <label>Aberración Cromática <span class="value-display" id="valChroma">20</span></label>
+            <input type="range" id="chroma" min="0" max="200" value="20">
+        </div>
+
+        <div class="control-group">
+            <label>Efecto Global (Transición in/out)</label>
+            <div class="row">
+                <input type="number" id="frameStart" value="0" placeholder="Anim Inicio">
+                <input type="number" id="frameEnd" value="60" placeholder="Anim Fin">
+            </div>
+            <label style="margin-top: 8px;">Curva de Interpolación</label>
+            <select id="easePreset">
+                <option value="linear">Lineal</option>
+                <option value="easeIn">Smooth Ease In</option>
+                <option value="easeOut">Smooth Ease Out</option>
+                <option value="smooth">Smoothstep</option>
+            </select>
+        </div>
+
+        <button id="downloadBtn">Procesar y Descargar Video</button>
+    </div>
+
+    <div class="canvas-container">
+        <video id="sourceVideo" muted crossorigin="anonymous"></video>
+        <img id="sourceImage" style="display:none;" crossorigin="anonymous">
+        <canvas id="glCanvas"></canvas>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
